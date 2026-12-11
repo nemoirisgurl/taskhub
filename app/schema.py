@@ -10,6 +10,17 @@ class TaskUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=500)
     priority: int = Field(default=1, ge=1, le=5)
     done: bool = Field(default=False)
+    
+class TaskRead(BaseModel):
+    id: int
+    title: str
+    description: str | None
+    priority: int
+    done: bool
+    
+class TaskLockedError(Exception):
+    error_id: str
+    message: str
 
 class Task(TaskCreate):
     id: int
