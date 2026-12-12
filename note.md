@@ -118,3 +118,51 @@ curl [ตัวเลือก] URL
 |-w	|พิมพ์ข้อมูลหลังจบ เช่น status code	|-w "%{http_code}\n"|
 |-G	|ส่งข้อมูลจาก -d เป็น query string	|--data-urlencode|	เข้ารหัสค่าก่อนส่ง	ใช้กับ -G และ form
 |-F	|ส่งแบบ multipart (อัปโหลดไฟล์) | 	-F "file=@a.png"|
+
+# Day 4
+
+## Routers
+เป็นวิธีการจัดกลุ่ม endpoint ตามหน้าที่
+ตัวอย่าง
+```
+from fastapi import APIRouter
+router = APIRouter(prefix="/health", tags=["health"])
+
+@router.get("/health")
+def health():
+    return {"status": "ok"}
+```
+## Dependencies
+เป็นฟังก์ชันที่พร้อมให้ FastAPI เรียกฟังก์ชันนั้นก่อน แล้วส่งผลลัพธ์เข้ามาเป็น argument dependency ซ้อนกันได้
+## Rate limit ง่าย
+```
+import time
+from collections import defaultdict, deque
+
+from fastapi import HTTPException, Request, status
+
+WAIT_TIME = 60  # seconds
+MAX_REQUESTS = 10
+
+_hits: dict[str, deque[float]] = defaultdict(deque)
+
+async def rate_limit(request: Request):
+    ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    hits = _hits[ip]
+
+    # ทิ้งเวลาของ request ที่เก่าเกินช่วงนับ
+    while hits and now - hits[0] > WAIT_TIME:
+        hits.popleft()
+
+    if len(hits) >= MAX_REQUESTS:
+        retry_after = int(WAIT_TIME - (now - hits[0])) + 1
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    hits.append(now)
+
+```

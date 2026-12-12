@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from app.schema import Task
+from app.schema import Task, TaskCreate, TaskUpdate
 
 tasks: list[Task] = []
 next_id = 0
