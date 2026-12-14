@@ -22,7 +22,7 @@ REST (Representational State Transfer) คือการออกแบบ API 
 ## Pydantic
 Pydantic เป็นไลบรารี่ที่สร้าง model ที่สามารถกำหนดประเภทของแต่ละ field ได้<br>
 **วิธีการสร้าง model**
-```
+``` python
 from pydantic import BaseModel, Field
 
 class Model(BaseModel):
@@ -124,7 +124,7 @@ curl [ตัวเลือก] URL
 ## Routers
 เป็นวิธีการจัดกลุ่ม endpoint ตามหน้าที่
 ตัวอย่าง
-```
+``` python
 from fastapi import APIRouter
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -135,7 +135,7 @@ def health():
 ## Dependencies
 เป็นฟังก์ชันที่พร้อมให้ FastAPI เรียกฟังก์ชันนั้นก่อน แล้วส่งผลลัพธ์เข้ามาเป็น argument dependency ซ้อนกันได้
 ## Rate limit ง่าย
-```
+``` python
 import time
 from collections import defaultdict, deque
 
@@ -165,4 +165,80 @@ async def rate_limit(request: Request):
 
     hits.append(now)
 
+```
+
+# Day 5
+## ORM (Object-Relational Mapping) 
+เป็น layer แปลงคลาสหรือ object ให้เป็น table ทำให้ไม่ต้องเขียน SQL เองกือบทั้งหมด
+```
+# SQL ตรง ๆ
+cursor.execute("SELECT * FROM task WHERE done = ? LIMIT ?", (False, 20))
+
+# ORM
+session.exec(select(Task).where(Task.done == False).limit(20)).all()
+```
+
+
+|งาน|โค้ด|
+|-------|---------|
+|ดึงด้วย id	|session.get(Task, task_id) (คืน None ถ้าไม่พบ)|
+|ดึงหลายแถว	|session.exec(select(Task)).all()|
+|กรอง	|select(Task).where(Task.done == False)|
+|แบ่งหน้า	|.offset(skip).limit(limit)|
+|สร้าง	|session.add(task) → session.commit() → session.refresh(task)|
+|แก้	|แก้ attribute → session.add(task) → commit() → refresh()|
+|ลบ	|session.delete(task) → session.commit()|
+
+## SQLModel
+คือไลบรารีที่รวม Pydantic (validation) กับ SQLAlchemy (ORM) เข้าด้วยกัน เขียนคลาสเดียวใช้ได้ทั้งเป็นตารางและเป็น schema
+``` python
+# app/models.py
+from datetime import datetime, timezone
+from sqlmodel import SQLModel, Field
+
+class Task(SQLModel, table=True):          # table=True ทำให้เป็นตารางจริง
+    id: int | None = Field(default=None, primary_key=True)
+    title: str = Field(index=True, max_length=100)
+    description: str | None = None
+    priority: int = Field(default=1, ge=1, le=5)
+    done: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+```
+
+## Engine และ Session
+### Engine
+เป็นตัวจัดการการเชื่อมต่อกับฐานข้อมูล
+### Session
+"หน่วยงาน" หนึ่งชุดที่คุยกับฐานข้อมูล สร้างใหม่ ทุก request และปิดเมื่อจบ
+``` python
+# app/database.py
+from sqlmodel import Session, create_engine
+
+DATABASE_URL = "sqlite:///./taskhub.db" #โฟลเดอร์ที่รันคำสั่ง
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False}) # True เมื่อไม่ใช้ SQLite
+
+def get_session():
+    with Session(engine) as session:
+        yield session
+```
+
+## Alembic
+บันทึกประวัติการเปลี่ยนตารางเป็นไฟล์ migration
+``` bash
+alembic init alembic                                      # สร้างโครงครั้งแรก
+alembic revision --autogenerate -m "create task table"   # สร้างไฟล์ migration จากความต่างของ models
+alembic upgrade head                                      # รัน migration ทั้งหมดถึงล่าสุด
+alembic downgrade -1                                      # ย้อนกลับ 1 ขั้น
+alembic current / alembic history                         # ดูสถานะและประวัติ
+```
+
+``` python
+#แก้ใน alembic/env.py เพื่อให้ autogenerate เห็นตารางของเรา 
+from sqlmodel import SQLModel
+import app.models                    # ต้อง import ไม่งั้นไม่เห็นตาราง ได้ migration ว่าง
+target_metadata = SQLModel.metadata
+```
+``` ini
+#ตั้ง URL ฐานข้อมูล
+sqlalchemy.url = sqlite:///./taskhub.db
 ```

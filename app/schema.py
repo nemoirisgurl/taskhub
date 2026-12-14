@@ -21,7 +21,3 @@ class TaskRead(BaseModel):
 class TaskLockedError(Exception):
     error_id: str
     message: str
-
-class Task(TaskCreate):
-    id: int
-    done: bool = False

@@ -1,49 +1,47 @@
 from fastapi import HTTPException, status
-from app.schema import Task, TaskCreate, TaskUpdate
+from sqlmodel import Session, col, select
+from app.models import Task
 
-tasks: list[Task] = []
-next_id = 0
-
-def get_task_by_id(task_id: int) -> Task | None:
-    if not tasks:
+def get_task_by_id(session: Session, task_id: int) -> Task | None:
+    task = session.get(Task, task_id)
+    if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-    for task in tasks:
-        if task.id == task_id:
-            return task
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
-
-def list_tasks(skip: int = 0, limit: int = 20, title: str | None = None, done: bool | None = None) -> list[Task]:
-    filtered_tasks = tasks
-    if title is not None:
-        filtered_tasks = [task for task in filtered_tasks if title.lower() in task.title.lower()]
-    if done is not None:
-        filtered_tasks = [task for task in filtered_tasks if task.done == done]
-    return filtered_tasks[skip: skip + limit]
-
-def create_task(task_create: TaskCreate) -> Task:
-    global next_id
-    new_task = Task(id=next_id, **task_create.model_dump())
-    for task in tasks:
-        if task.title == new_task.title and task.done is False:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Task with this title already exists")
-    tasks.append(new_task)
-    next_id += 1
-    return new_task
-
-def replace_task(task_id: int, task_update: TaskCreate) -> Task:
-    task = get_task_by_id(task_id)
-    task.title = task_update.title
-    task.description = task_update.description
-    task.priority = task_update.priority
     return task
 
-def delete_task(task_id: int) -> None:
-    task = get_task_by_id(task_id)
-    tasks.remove(task)
-    
-def patch_task(task_id: int, task_update: TaskUpdate) -> Task:
-    task = get_task_by_id(task_id)
-    updated_task = task_update.model_dump(exclude_unset=True)
-    for key, val in updated_task.items():
+def list_tasks(session: Session, skip: int = 0, limit: int = 20, title: str | None = None, done: bool | None = None) -> list[Task]:
+    tasks = select(Task)
+    if done is not None:
+        tasks = tasks.where(Task.done == done)
+    if title is not None:
+        tasks = tasks.where(col(Task.title).ilike(f"%{title}%"))
+
+    return session.exec(tasks.offset(skip).limit(limit)).all()
+
+def create_task(session: Session, data) -> Task:
+    task = Task.model_validate(data)
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return task
+
+def replace_task(session: Session, task_id: int, data) -> Task:
+    task = get_task_by_id(session, task_id)
+    task.title = data.title
+    task.description = data.description
+    task.priority = data.priority
+    session.commit()
+    session.refresh(task)
+    return task
+
+def delete_task(session: Session, task_id: int) -> None:
+    task = get_task_by_id(session, task_id)
+    session.delete(task)
+    session.commit()
+
+def patch_task(session: Session, task_id: int, data) -> Task:
+    task = get_task_by_id(session, task_id)
+    for key, val in data.items():
         setattr(task, key, val)
+    session.commit()
+    session.refresh(task)
     return task
