@@ -1,11 +1,18 @@
 import secrets
 import time
 from collections import defaultdict, deque
-from fastapi import Header, Query, HTTPException, Request, status
+from fastapi import Depends, Header, Query, HTTPException, Request, status
+from fastapi.security import OAuth2PasswordBearer
+
+from app.models import Task
+from app.security import decode_token
+from app.database import get_session
+from sqlmodel import Session
 
 API_KEY = "X-API-KEY"
 WAIT_TIME = 60  # seconds
 MAX_REQUESTS = 10
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 
 _hits: dict[str, deque[float]] = defaultdict(deque)
 
@@ -35,3 +42,13 @@ def verify_api_key(x_api_key: str = Header(default=None)):
     if x_api_key is None or not secrets.compare_digest(x_api_key, API_KEY):
         raise HTTPException(status_code=401, detail="Invalid or missing API Key")
     
+def get_current_user(token: str = Depends(oauth2_scheme)):
+    try:
+        return decode_token(token)
+    except:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+        

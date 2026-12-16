@@ -1,10 +1,11 @@
 from fastapi import FastAPI
 from datetime import datetime
-from app.routers import tasks, health
+from app.routers import tasks, health, auth
 
 app = FastAPI(title="TaskHub API", version="0.1.0")
 app.include_router(tasks.router)
 app.include_router(health.router)
+app.include_router(auth.router)
 
 @app.get("/hello")
 def hello():
