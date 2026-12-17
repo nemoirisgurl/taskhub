@@ -4,7 +4,7 @@ from collections import defaultdict, deque
 from fastapi import Depends, Header, Query, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 
-from app.models import Task
+from app.models import Task, User
 from app.security import decode_token
 from app.database import get_session
 from sqlmodel import Session
@@ -52,3 +52,8 @@ def get_current_user(token: str = Depends(oauth2_scheme)):
             headers={"WWW-Authenticate": "Bearer"},
         )
         
+def require_admin(user_id: int = Depends(get_current_user), session: Session = Depends(get_session)):
+    user = session.get(User, user_id)
+    if not user or user.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required")
+    return user

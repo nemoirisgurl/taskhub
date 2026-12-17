@@ -242,3 +242,128 @@ target_metadata = SQLModel.metadata
 #ตั้ง URL ฐานข้อมูล
 sqlalchemy.url = sqlite:///./taskhub.db
 ```
+
+# Day 6
+## OAuth2 และ JWT: การยืนยันตัวตนใน FastAPI
+
+### ทำไมต้องมี Authentication
+
+HTTP ไม่จำว่า request ก่อนหน้าเป็นใคร ทุก request จึงต้องบอกตัวเองใหม่ทุกครั้ง
+
+| แนวทาง | วิธีทำงาน | ข้อจำกัด |
+| --- | --- | --- |
+| Session | เซิร์ฟเวอร์เก็บสถานะ ส่ง session id ให้ client ผ่าน cookie | เซิร์ฟเวอร์ต้องจำสถานะทุกคน ขยายหลายเครื่องยาก |
+| Token (JWT) | เซิร์ฟเวอร์ออกบัตรที่มีข้อมูลและลายเซ็น client ส่งมาทุกครั้ง | เพิกถอนก่อนหมดอายุได้ยาก ต้องตั้งอายุสั้น |
+
+โปรเจกต์ TaskHub ใช้ token เพราะ API เรียกใช้จากหลาย client ได้ง่าย
+
+**แยก 2 คำนี้ให้ชัด**
+- Authentication: คุณคือใคร ตอบ 401 เมื่อยังพิสูจน์ไม่ได้
+- Authorization: คุณทำสิ่งนี้ได้หรือไม่ ตอบ 403 หรือ 404 (โปรเจกต์นี้เลือก 404 เพื่อไม่เปิดเผยว่า task นั้นมีอยู่)
+
+### OAuth2 คืออะไร
+
+OAuth2 เป็นมาตรฐานที่กำหนดว่า client จะขอ token จากเซิร์ฟเวอร์ยืนยันตัวตนอย่างไร และใช้ token เข้าถึง resource อย่างไร
+
+| บทบาท | ในโปรเจกต์นี้ |
+| --- | --- |
+| Resource owner (เจ้าของข้อมูล) | ผู้ใช้ที่มีอีเมลและรหัสผ่าน |
+| Client (แอปที่ขอเข้าถึง) | Swagger UI, curl, แอปหน้าบ้าน |
+| Authorization server (ออก token) | `POST /auth/login` |
+| Resource server (ให้บริการข้อมูล) | `/tasks`, `/auth/me` |
+
+**Password flow** (ที่เราใช้) ให้ client ส่ง username และ password ไปแลก token โดยตรง เหมาะกับแอปที่เราเป็นเจ้าของทั้งสองฝั่ง OAuth 2.1 ไม่แนะนำกับแอปของบุคคลที่สาม ซึ่งควรใช้ Authorization Code flow แทน
+
+**ฝั่ง FastAPI**
+- `OAuth2PasswordRequestForm` อ่าน `username` และ `password` จาก form data จึงต้องส่งด้วย `-d` ไม่ใช่ JSON
+- `OAuth2PasswordBearer(tokenUrl="auth/login")` อ่าน header `Authorization: Bearer <token>` และบอก Swagger ว่าต้อง login ที่ไหน
+
+### ขั้นตอนทั้งหมด
+
+```text
+1. Client ส่ง POST /auth/login พร้อม username (อีเมล) และ password
+2. Server ค้นอีเมลในฐานข้อมูล แล้วตรวจ password กับ hashed_password
+3. ถ้าถูกต้อง Server สร้าง JWT ที่มี sub = user_id และ exp = เวลาหมดอายุ แล้วเซ็นด้วย SECRET_KEY
+4. Server ตอบ {"access_token": "...", "token_type": "bearer"}
+5. Client แนบ header Authorization: Bearer <token> ทุก request
+6. Server ตรวจลายเซ็นและเวลาหมดอายุ แล้วได้ user_id
+7. get_current_user ส่ง user_id เข้า endpoint
+```
+
+| ขั้น | ฟังก์ชันในโปรเจกต์ |
+| --- | --- |
+| 2 | `verify_password` (`app/security.py`) |
+| 3 | `create_access_token` (`app/security.py`) |
+| 6 | `decode_token` (`app/security.py`) |
+| 7 | `get_current_user` (`app/deps.py`) |
+
+### โครงสร้าง JWT
+
+JWT มี 3 ส่วนคั่นด้วย `.`
+
+```text
+eyJhbGciOiJIUzI1NiJ9 . eyJzdWIiOiIxIiwiZXhwIjoxNzY1... . SflKxwRJSMeKKF2QSc...
+      header                   payload                          signature
+```
+
+| ส่วน | เก็บอะไร | อ่านได้ไหม |
+| --- | --- | --- |
+| Header | ชนิด token และอัลกอริทึม (`HS256`) | ได้ (base64) |
+| Payload | claims เช่น `sub`, `exp` | **ได้** ใครก็ถอดอ่านได้ |
+| Signature | ลายเซ็นจาก header + payload ด้วย `SECRET_KEY` | ใช้ตรวจ ไม่ใช่อ่าน |
+
+**จุดสำคัญ:** JWT ไม่ได้เข้ารหัสข้อมูล แต่ป้องกันการแก้ไข ถ้าแก้ `sub` จาก `1` เป็น `5` ลายเซ็นจะไม่ตรงและ `jwt.decode` จะ raise error
+
+**Claims ที่ใช้บ่อย**
+- `sub` (subject): ใครเป็นเจ้าของ token ตามมาตรฐานต้องเป็นสตริง
+- `exp` (expiration): เวลาหมดอายุ `jwt.decode` ตรวจให้อัตโนมัติ
+- `iat` (issued at): เวลาที่ออก (โปรเจกต์นี้ไม่ได้ใส่)
+
+### โค้ดในโปรเจกต์
+
+```python
+# สร้าง token: ตอน login
+payload = {"sub": str(user_id), "exp": now + timedelta(minutes=30)}
+token = jwt.encode(payload, SECRET_KEY, algorithm="HS256")
+
+# ตรวจ token: ทุก request ที่ต้องยืนยันตัวตน
+payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])  # error ถ้าปลอมหรือหมดอายุ
+user_id = int(payload["sub"])
+```
+
+- **ทำไมต้องส่ง `algorithms=[...]`:** กันการโจมตีที่ header ถูกเปลี่ยนอัลกอริทึม ต้องระบุให้ชัดเสมอ
+- **ทำไม `decode_token` คืน `int`:** `get_current_user` ส่ง `user_id` ให้ router ได้ทันที router ไม่ต้องรู้โครงสร้าง JWT
+
+### ข้อควรระวังด้านความปลอดภัย
+
+| ประเด็น | สิ่งที่ควรทำ |
+| --- | --- |
+| `SECRET_KEY` รั่ว | ใครมีค่านี้ออก token ปลอมได้ ห้าม commit และห้ามวางในแชท |
+| Token ถูกขโมย | ตั้ง `exp` สั้น (15-30 นาที) เพราะเพิกถอน JWT ก่อนหมดอายุทำได้ยาก |
+| ข้อมูลใน payload | อย่าใส่รหัสผ่านหรือข้อมูลอ่อนไหว เพราะอ่านได้ |
+| ส่งผ่าน HTTP | ใช้ HTTPS เสมอ ไม่งั้น token ถูกดักได้ |
+| ข้อความ login ผิด | ตอบ "Invalid email or password" เหมือนกันทั้งสองกรณี |
+| Token หมดอายุ | ใช้ refresh token (แบบฝึกเสริม Day 6) ที่อายุยาวกว่า |
+
+### ข้อผิดพลาดที่พบบ่อย
+
+| ข้อความ | ความหมาย |
+| --- | --- |
+| `Not authenticated` | ไม่มี header `Authorization` (ยังไม่ได้กด Authorize) |
+| `Invalid or expired token` | token ผิดรูปแบบ หมดอายุ หรือ `SECRET_KEY` ไม่ตรงกับตอนออก |
+| `Invalid email or password` | อีเมลหรือรหัสไม่ตรง |
+| 422 ที่ login | ส่งเป็น JSON แทน form หรือขาด `username` / `password` |
+
+### ประเด็นที่มักสับสน
+
+- **`username` ใน OAuth2 คืออีเมล:** เป็นชื่อ field มาตรฐาน ไม่ได้หมายความว่าต้องมี username จริง
+- **login สำเร็จแต่ endpoint ยังตอบ 401:** endpoint อาจยังใช้ `verify_api_key` หรือยังไม่ได้ใช้ `get_current_user`
+- **ปุ่ม "Try it out" ที่ login ไม่เก็บ token:** ต้องกด **Authorize** ที่มุมขวาบน
+- **token เก่าใช้ไม่ได้หลังเปลี่ยน `SECRET_KEY`:** เพราะลายเซ็นไม่ตรงกับค่าใหม่
+
+## เช็กตัวเอง
+
+- ทำไม JWT ป้องกันการแก้ไขได้ แต่ไม่ได้ปกปิดข้อมูล
+- ทำไมต้อง verify password ก่อนออก token
+- ถ้าต้องการให้ logout ทันที JWT แบบนี้ทำอย่างไร
+- ทำไมต้องส่ง `algorithms=["HS256"]` ตอน decode
