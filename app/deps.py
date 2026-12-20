@@ -35,8 +35,8 @@ async def rate_limit(request: Request):
 
     hits.append(now)
 
-def pagination(skip: int = Query(0, ge=0), limit: int = Query(20, ge=20, le=100)) -> dict:
-    return {"skip": skip, "limit": limit}
+def pagination(page: int = Query(0, ge=1), size: int = Query(20, ge=1, le=100)) -> dict:
+    return {"page": page, "size": size}
 
 def verify_api_key(x_api_key: str = Header(default=None)):
     if x_api_key is None or not secrets.compare_digest(x_api_key, API_KEY):

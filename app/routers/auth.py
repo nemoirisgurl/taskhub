@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session, select
 
@@ -7,12 +7,13 @@ from app.deps import get_current_user
 from app.models import User
 from app.schema import UserCreate, UserRead
 from app.security import create_access_token, hash_password, verify_password
+from app.services.email_services import send_welcome_email
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
-def register(data: UserCreate, session: Session = Depends(get_session)):
+def register(data: UserCreate, background_tasks: BackgroundTasks, session: Session = Depends(get_session)):
     existing = session.exec(select(User).where(User.email == data.email)).first()
     if existing is not None:
         raise HTTPException(
@@ -23,6 +24,8 @@ def register(data: UserCreate, session: Session = Depends(get_session)):
     session.add(user)
     session.commit()
     session.refresh(user)
+
+    background_tasks.add_task(send_welcome_email, user.email)
     return user
 
 

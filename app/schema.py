@@ -21,6 +21,12 @@ class TaskRead(BaseModel):
 class TaskLockedError(Exception):
     error_id: str
     message: str
+
+class TaskPage(BaseModel):
+    items: list[TaskRead]
+    total: int
+    page: int
+    size: int
     
 class UserCreate(BaseModel):
     email: EmailStr

@@ -1,6 +1,14 @@
-from fastapi import HTTPException, status
+from fastapi import HTTPException, status, Query
 from sqlmodel import Session, col, select
+from sqlalchemy import func
 from app.models import Task
+from app.schema import TaskPage
+
+SORTABLE_COLUMNS = {
+    "priority": Task.priority,
+    "title": Task.title,
+    "created_at": Task.created_at,
+}
 
 def get_task_by_id(session: Session, task_id: int, user_id: int) -> Task:
     task = session.get(Task, task_id)
@@ -8,16 +16,45 @@ def get_task_by_id(session: Session, task_id: int, user_id: int) -> Task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     return task
 
-def list_tasks(session: Session, user_id: int, skip: int = 0, limit: int = 20, title: str | None = None, done: bool | None = None, ) -> list[Task]:
-    tasks = select(Task)
-    if done is not None:
-        tasks = tasks.where(Task.done == done)
-    if title is not None:
-        tasks = tasks.where(col(Task.title).ilike(f"%{title}%"))
-    if user_id is not None:
-        tasks = tasks.where(Task.user_id == user_id)
+def list_tasks(
+    session: Session,
+    user_id: int,
+    page: int = 1,
+    size: int = 10,
+    q: str | None = None,
+    done: bool | None = None,
+    priority: int | None = None,
+    sort: str | None = None
+):
+    conditions = [Task.user_id == user_id]
 
-    return session.exec(tasks.offset(skip).limit(limit)).all()
+    order_by = []
+    if q:
+        conditions.append(col(Task.title).ilike(f"%{q}%"))
+    if done is not None:
+        conditions.append(Task.done == done)
+    if priority is not None:
+        conditions.append(Task.priority == priority)
+
+    if sort:
+        descending = sort.startswith("-")
+        column = SORTABLE_COLUMNS[sort.lstrip("-")]
+        order_by.append(column.desc() if descending else column.asc())
+    order_by.append(Task.id)
+
+    total = session.exec(
+        select(func.count()).select_from(Task).where(*conditions)
+    ).one()
+
+    items = session.exec(
+        select(Task)
+        .where(*conditions)
+        .order_by(*order_by)
+        .offset((page - 1) * size)
+        .limit(size)
+    ).all()
+
+    return {"items": items, "total": total, "page": page, "size": size}
 
 def create_task(session: Session, data, user_id: int) -> Task:
     task = Task.model_validate(data)

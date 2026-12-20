@@ -1,6 +1,9 @@
 from fastapi import FastAPI
 from datetime import datetime
 from app.routers import tasks, health, auth, admin
+import logging
+
+logging.basicConfig(level=logging.INFO)
 
 app = FastAPI(title="TaskHub API", version="0.1.0")
 app.include_router(tasks.router)
