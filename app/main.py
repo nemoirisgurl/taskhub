@@ -1,6 +1,30 @@
-from fastapi import FastAPI
+import asyncio
+import time
+import logging
+import re
+import uuid
+
+from contextvars import ContextVar
+from fastapi import FastAPI, Request
 from datetime import datetime
 from app.routers import tasks, health, auth, admin
+from fastapi.middleware.cors import CORSMiddleware
+
+request_id = ContextVar("request_id", default="-")
+
+class RequestIDFilter(logging.Filter):
+    def filter(self, record):
+        record.request_id = request_id.get()
+        return True
+
+handler = logging.StreamHandler()
+handler.addFilter(RequestIDFilter())
+handler.setFormatter(
+    logging.Formatter("%(asctime)s%(levelname)s [%(request_id)s] %(message)s")
+    )    
+logger = logging.getLogger("app")
+logger.addHandler(handler)
+logger.setLevel(logging.INFO)
 
 app = FastAPI(title="TaskHub API", version="0.1.0")
 app.include_router(tasks.router)
@@ -8,6 +32,43 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(admin.router)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Process-Time"],
+)
+
+@app.middleware("http")
+async def add_process_time_header(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    duration = time.perf_counter() - start
+    response.headers["X-Process-Time"] = f"{duration:.6f}"
+    return response
+
+@app.middleware("http")
+async def add_request_id(request: Request, call_next):
+    incoming = request.headers.get("X-Request-ID", "")
+    if re.fullmatch(r"[A-Za-z0-9-]{1,64}", incoming):
+        new_request_id = incoming
+    else:
+        new_request_id =str(uuid.uuid4())
+        
+    token = request_id.set(new_request_id)
+    try:
+        logger.info("start %s %s", request.method, request.url.path)
+        response = await call_next(new_request_id)
+        response.headers["X-Request-ID"] = new_request_id
+        logger.info("end status=%s", response.status_code)
+        return response
+    except Exception:
+        logger.exception("unhandled error")
+        raise
+    finally:
+        request_id.reset(token)
+    
 @app.get("/hello")
 def hello():
     return {"message": "Hello, TaskHub!"}
@@ -27,4 +88,7 @@ def get_time():
             "timestamp": current_time.timestamp(),
             }
     
-
+@app.get("/slow")
+async def slow():
+    await asyncio.sleep(1)
+    return {"message" : "done"}

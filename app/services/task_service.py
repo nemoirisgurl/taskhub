@@ -8,15 +8,14 @@ def get_task_by_id(session: Session, task_id: int, user_id: int) -> Task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     return task
 
-def list_tasks(session: Session, user_id: int, skip: int = 0, limit: int = 20, title: str | None = None, done: bool | None = None, ) -> list[Task]:
-    tasks = select(Task)
+def list_tasks(session: Session, user_id: int, skip: int = 0, limit: int = 20, done: bool | None = None, q = None) -> list[Task]:
+    tasks = select(Task) 
     if done is not None:
         tasks = tasks.where(Task.done == done)
-    if title is not None:
-        tasks = tasks.where(col(Task.title).ilike(f"%{title}%"))
+    if q:
+        tasks = tasks.where(col(Task.title).ilike(f"%{q}%"))
     if user_id is not None:
         tasks = tasks.where(Task.user_id == user_id)
-
     return session.exec(tasks.offset(skip).limit(limit)).all()
 
 def create_task(session: Session, data, user_id: int) -> Task:

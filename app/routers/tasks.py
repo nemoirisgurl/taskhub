@@ -8,7 +8,7 @@ from app.database import get_session
 router = APIRouter(prefix="/tasks", tags=["tasks"], dependencies=[Depends(rate_limit)])
 
 @router.get("", response_model=list[TaskRead])
-def list_tasks(page: dict = Depends(pagination), user_id: int = Depends(get_current_user), session: Session = Depends(get_session)):
+def list_tasks(page: dict = Depends(pagination), size: int | None = Query(default=None), priority: int | None = Query(default=None), done: bool | None = Query(default=None), user_id: int = Depends(get_current_user), session: Session = Depends(get_session), q = None ):
     return task_service.list_tasks(session, user_id=user_id, **page)
 
 @router.post("", response_model=TaskRead, status_code=201, tags=["tasks"], summary="Create a new task", responses={409: {"description": "Task with this title already exists"}})
