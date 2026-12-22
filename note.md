@@ -362,4 +362,54 @@ user_id = int(payload["sub"])
 - **token เก่าใช้ไม่ได้หลังเปลี่ยน `SECRET_KEY`:** เพราะลายเซ็นไม่ตรงกับค่าใหม่
 
 # Day 7
-## F
+## func.count()
+เปรียบเทียบกับ COUNT(*)
+
+## Middleware
+เป็นส่วนที่ทำงานกับทุก request ใช้กับ logging, จับเวลา และเพิ่ม header
+```python
+@app.middleware("http")
+async def add_process_time_header(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    duration = time.perf_counter() - start
+    response.headers["X-Process-Time"] = f"{duration:.6f}"
+    return response
+
+```
+
+## Async VS Sync
+async def จะเป็นฟังก์ชันที่สามารถรอ object หรือข้อมูลจากภายนอกก็ไปทำอย่างอื่นได้ ในขณะที่ def จะเป็นฟังก์ชันที่ต้องใช้ object หรือข้อมูลจากภายนอกจึงจะทำงานได้
+```python
+@app.get("/slow")
+async def slow():
+    await asyncio.sleep(1)
+    return {"message" : "done"}
+
+@app.get("/slow-sync")
+def slow():
+    time.sleep(1)
+    return {"message" : "done"}
+```
+
+
+## BackgroundTasks
+เป็นงานที่ทำหลังส่ง response กลับไปแล้ว เหมาะกับงานสั้นที่ไม่ต้องรอผลลัพธ์ เช่น ส่งอีเมลต้อนรับ
+ในขณะที่ def จะเป็นฟังก์ชันที่ต้องใช้ object หรือข้อมูลจากภายนอกจึงจะทำงานได้
+```python
+@router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+def register(data: UserCreate, background_tasks: BackgroundTasks, session: Session = Depends(get_session)):
+    existing = session.exec(select(User).where(User.email == data.email)).first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email already registered",
+        )
+    user = User(email=data.email, hashed_password=hash_password(data.password))
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+
+    background_tasks.add_task(send_welcome_email, user.email)
+    return user
+```

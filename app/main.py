@@ -92,3 +92,8 @@ def get_time():
 async def slow():
     await asyncio.sleep(1)
     return {"message" : "done"}
+
+@app.get("/slow-sync")
+def slow():
+    time.sleep(1)
+    return {"message" : "done"}
