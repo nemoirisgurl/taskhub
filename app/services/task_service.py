@@ -57,6 +57,15 @@ def list_tasks(
     return {"items": items, "total": total, "page": page, "size": size}
 
 def create_task(session: Session, data, user_id: int) -> Task:
+    existing = session.exec(
+        select(Task).where(Task.user_id == user_id, Task.title == data.title)
+    ).first()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Task with this title already exists",
+        )
+
     task = Task.model_validate(data)
     task.user_id = user_id
     session.add(task)
