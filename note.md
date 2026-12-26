@@ -413,3 +413,152 @@ def register(data: UserCreate, background_tasks: BackgroundTasks, session: Sessi
     background_tasks.add_task(send_welcome_email, user.email)
     return user
 ```
+
+# Day 8
+ ## Pytest
+ เป็น library ที่ใช้ในการทดสอบระบบและ API ที่สามารถกำหนดให้ไม่กระทบกับ db จริงได้
+
+### Fixtures
+เป็น object ที่กำหนดฐานข้อมูลสำหรับการทดลองและ override dependency
+```python
+@pytest.fixture(name="session") # สร้าง Session การทดลอง
+def session_fixture():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+
+@pytest.fixture(name="client") # สร้าง TestClient
+def client_fixture(session: Session):
+    _hits.clear()
+    app.dependency_overrides[get_session] = lambda: session
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+    _hits.clear()
+    
+@pytest.fixture(name="auth_headers") # สร้าง Authorization Header ทดลอง (การจัดการอำนาจ)
+def auth_headers_fixture(client: TestClient):
+    email, password = "haha@email.com", "string123"
+    
+    r = client.post("/auth/register", json={"email": email, "password": password}) 
+    assert r.status_code == 201, r.text
+    
+    r = client.post("/auth/login", data={"username": email, "password": password})
+    assert r.status_code == 200, r.text
+
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+```
+
+### ตัวอย่างของ pytest
+```python
+def test_me_returns_current_user(client, auth_headers):
+    r = client.get("/auth/me", headers=auth_headers) 
+    assert r.status_code == 200                          
+    assert r.json()["email"] == "haha@email.com"
+
+
+def test_me_without_token_returns_401(client):
+    assert client.get("/auth/me").status_code == 401
+```
+
+```python
+def test_add_another_task_returns_201(client, auth_headers):
+    title, description, priority = "Test2", "For testing", 5
+    
+    r = client.post("/tasks", json={"title": title, "description": description, "priority": priority}, headers=auth_headers)
+    assert r.status_code == 201
+    
+def test_same_task_returns_409(client, auth_headers):
+    title, description, priority = "Test", "For testing", 1
+
+    payload = {"title": title, "description": description, "priority": priority}
+    first = client.post("/tasks", json=payload, headers=auth_headers)
+    assert first.status_code == 201
+
+    duplicate = client.post("/tasks", json=payload, headers=auth_headers)
+    assert duplicate.status_code == 409
+```
+### @pytest.mark.parametrize
+ใช้รันทดสอบฟังก์ชันเดียวซ้ำหลายครั้ง โดยส่งข้อมูลแต่ละชุดให้พารามิเตอร์ payload
+
+
+```python
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"title": "", "description": "Invalid title", "priority": 1},
+        {"title": "A" * 101, "description": "Title is too long", "priority": 1},
+        {"title": "Invalid priority", "description": "Too low", "priority": 0},
+        {"title": "Invalid priority", "description": "Too high", "priority": 6},
+    ],
+    ids=["empty-title", "long-title", "priority-too-low", "priority-too-high"],
+)
+```
+
+# Day 9
+## .env
+เป็น file ที่เก็บ secrets และ url ที่เชื่อมต่อกับระบบ มักเป็นความลับ และไม่ถูก commit ลง git
+
+## Docker
+เป็นอุปกรณ์ที่ช่วยทำให้เราสามารถรันแอปได้ทุกที่ก็ต่อเมื่อมี Docker (Container)
+### Dockerfile 
+คือสูตรสำหรับ สร้าง image หนึ่งตัว ว่าจะเริ่มจาก base image อะไร ติดตั้งอะไร copy โค้ดอะไรเข้าไป และรันคำสั่งอะไรตอนเริ่ม
+```Dockerfile
+FROM python:3.13-slim 
+# Environment Image
+
+RUN apt-get update && apt-get install -y  --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+    # อัพเดทระบบ
+
+WORKDIR /app 
+# ไปยัง directory 
+COPY requirements.txt . 
+# copy ไฟล์/Folder 
+RUN pip install -r requirements.txt
+# ติดตั้ง dependency
+COPY . .
+# copy ไฟล์/Folder
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# run app
+```
+### docker-compose.yml 
+ไฟล์สำหรับ รันและจัดการหลาย container พร้อมกัน ว่ามี service อะไรบ้าง ต่อกันอย่างไร ใช้ volume อะไร ตั้ง environment อะไร และเริ่มตามลำดับไหน
+```docker-compose.yml
+services:
+  db:
+    image: postgres:16-alpine
+    environment:  
+      POSTGRES_USER: taskhub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: taskhub
+    volumes:
+      - db_data:/var/lib/postgresql/data        # ข้อมูลอยู่รอดหลังรีสตาร์ท
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskhub -d taskhub"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  
+  api:
+    build: .
+    env_file: .env
+    environment: 
+      DATABASE_URL: postgresql+psycopg://taskhub:${POSTGRES_PASSWORD}@db:5432/taskhub
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db_data:
+```
