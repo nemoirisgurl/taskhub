@@ -2,7 +2,6 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
-export SECRET_KEY="1234567890"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Error: python3 is required." >&2

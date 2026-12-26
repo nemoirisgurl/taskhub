@@ -1,7 +1,8 @@
 from sqlmodel import Session, create_engine
+from app.config import settings
 
-DATABASE_URL = "sqlite:///./taskhub.db"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+engine = create_engine(settings.database_url, connect_args={"check_same_thread": False})
 
 def get_session():
     with Session(engine) as session:

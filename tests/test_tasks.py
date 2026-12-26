@@ -1,8 +1,27 @@
+import pytest
+
+
 def test_add_task_returns_201(client, auth_headers):
     title, description, priority = "Test", "For testing", 1
     
     r = client.post("/tasks", json={"title": title, "description": description, "priority": priority}, headers=auth_headers)
     assert r.status_code == 201
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"title": "", "description": "Invalid title", "priority": 1},
+        {"title": "A" * 101, "description": "Title is too long", "priority": 1},
+        {"title": "Invalid priority", "description": "Too low", "priority": 0},
+        {"title": "Invalid priority", "description": "Too high", "priority": 6},
+    ],
+    ids=["empty-title", "long-title", "priority-too-low", "priority-too-high"],
+)
+def test_add_task_rejects_invalid_payloads(client, auth_headers, payload):
+    response = client.post("/tasks", json=payload, headers=auth_headers)
+
+    assert response.status_code == 422
     
 def test_add_another_task_returns_201(client, auth_headers):
     title, description, priority = "Test2", "For testing", 5
