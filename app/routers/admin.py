@@ -17,16 +17,24 @@ def list_all_tasks(page: dict = Depends(pagination), session: Session = Depends(
         tasks = tasks.where(Task.done == done)
     return session.exec(tasks.offset(page["skip"]).limit(page["limit"])).all()
 
-@router.get("/user", response_model=list[UserRead])
+@router.get("/users", response_model=list[UserRead])
 def list_all_users(page: dict = Depends(pagination), session: Session = Depends(get_session)):
     users = select(User).offset(page["skip"]).limit(page["limit"])
     return session.exec(users).all()
 
-@router.delete("/user/{user_id}", status_code=204)
-def delete_user(user_id: int , session: Session = Depends(get_session)):
+@router.delete("/users/{user_id}", status_code=204)
+def delete_user(user_id: int , admin: User = Depends(require_admin), session: Session = Depends(get_session)):
+    if admin.id == user_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot delete yourself")
+    
     user = session.get(User, user_id)
-    if user is None or user.id != user_id:
+    if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    
+    tasks = session.exec(select(Task).where(Task.user_id == user_id)).all()
+    for task in tasks:
+        session.delete(task)
+
     session.delete(user)
     session.commit()
 
