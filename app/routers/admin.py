@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends,  Query
+from fastapi import APIRouter, Depends,  Query, HTTPException, status
 from sqlmodel import Session, select
 
 from app.database import get_session
@@ -21,4 +21,12 @@ def list_all_tasks(page: dict = Depends(pagination), session: Session = Depends(
 def list_all_users(page: dict = Depends(pagination), session: Session = Depends(get_session)):
     users = select(User).offset(page["skip"]).limit(page["limit"])
     return session.exec(users).all()
+
+@router.delete("/user/{user_id}", status_code=204)
+def delete_user(user_id: int , session: Session = Depends(get_session)):
+    user = session.get(User, user_id)
+    if user is None or user.id != user_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    session.delete(user)
+    session.commit()
 
