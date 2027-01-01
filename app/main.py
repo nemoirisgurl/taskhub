@@ -46,7 +46,7 @@ app.add_middleware(
     allow_origins=["http://localhost:3000"],
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Process-Time"],
+    expose_headers=["X-Process-Time", "X-Request-ID"],
 )
 
 @app.middleware("http")
@@ -68,7 +68,7 @@ async def add_request_id(request: Request, call_next):
     token = request_id.set(new_request_id)
     try:
         logger.info("start %s %s", request.method, request.url.path)
-        response = await call_next(new_request_id)
+        response = await call_next(request)
         response.headers["X-Request-ID"] = new_request_id
         logger.info("end status=%s", response.status_code)
         return response
@@ -79,11 +79,8 @@ async def add_request_id(request: Request, call_next):
         request_id.reset(token)
 
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request, user = Depends(get_current_user), session = Depends(get_session)):
-    if user is None:
-        return
-    tasks = session.exec(select(Task)).all()
-    return templates.TemplateResponse(request, "index.html", {"user": user, "tasks": tasks})
+def index(request: Request):
+    return templates.TemplateResponse(request, "index.html")
 
 @app.get("/hello")
 def hello():
