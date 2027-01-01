@@ -5,11 +5,20 @@ import re
 import uuid
 
 from contextvars import ContextVar
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends
 from datetime import datetime
+from app.deps import get_current_user
+from app.deps import get_current_user
 from app.routers import tasks, health, auth, admin
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.templating import Jinja2Templates
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlmodel import select
 
+from app.database import get_session
+from app.models import User, Task  
+
+templates = Jinja2Templates(directory="templates")
 request_id = ContextVar("request_id", default="-")
 
 class RequestIDFilter(logging.Filter):
@@ -68,7 +77,14 @@ async def add_request_id(request: Request, call_next):
         raise
     finally:
         request_id.reset(token)
-    
+
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request, user = Depends(get_current_user), session = Depends(get_session)):
+    if user is None:
+        return
+    tasks = session.exec(select(Task)).all()
+    return templates.TemplateResponse(request, "index.html", {"user": user, "tasks": tasks})
+
 @app.get("/hello")
 def hello():
     return {"message": "Hello, TaskHub!"}

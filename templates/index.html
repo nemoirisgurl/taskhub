@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>TaskHub</title>
+    </head>
+    <body>
+        <header class="header"></header>
+            <h1 id="title">TaskHub</h1>
+            <p id="subtitle">A hub for task management</p>
+        </header>
+        <div class="user-card">
+            {% if user %}
+            <span>Logged in as {{ user.email }}</span>
+            {% endif %}
+        </div>
+        <div class="task-list">
+            {% for task in tasks %}
+            <div class="task-card">
+                <div class="task-title">{{ task.title }}</div>
+                <div class="task-description">{{ task.description }}</div>
+                <div class="task-done">{{ task.done }}</div>
+                <div class="task-actions">
+                    <button onclick="editTask({{ task.id }})">Edit</button>
+                    <button onclick="deleteTask({{ task.id }})">Delete</button>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <button onclick="createTask()">Create Task</button>
+    </body>
+    <script>
+        const token = localStorage.getItem("token");
+
+        async function api(path, options = {}) {
+            const response = await fetch(path, {
+                ...options,
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}`,
+                    ...options.headers,
+                },
+            });
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return response.json();
+        }
+
+        async function fetchTasks() {
+            const page = await api("/tasks?page=1&size=10");
+            renderTasks(page.data);
+        }
+
+        async function fetchUser() {
+            const user = await api("/users/me");
+            document.querySelector(".user-card").innerHTML = `<span>Logged in as ${user.email}</span>`;
+        }
+
+        function renderTasks(tasks) {
+            const taskList = document.querySelector(".task-list");
+            taskList.innerHTML = "";
+            tasks.forEach(task => {
+                const taskCard = document.createElement("div");
+                taskCard.className = "task-card";
+                taskCard.innerHTML = `
+                    <div class="task-title">${task.title}</div>
+                    <div class="task-description">${task.description}</div>
+                    <div class="task-done">${task.done}</div>
+                    <div class="task-actions">
+                        <button onclick="editTask(${task.id})">Edit</button>
+                        <button onclick="deleteTask(${task.id})">Delete</button>
+                    </div>
+                `;
+                taskList.appendChild(taskCard);
+            });
+        }
+
+        async function editTask(taskId) {
+            const newTitle = prompt("Enter new title:");
+            const newDescription = prompt("Enter new description:");
+            if (newTitle || newDescription) {
+                await api(`/tasks/${taskId}`, {
+                    method: "PUT",
+                    body: JSON.stringify({
+                        title: newTitle,
+                        description: newDescription
+                    })
+                });
+            }
+        }
+
+        async function deleteTask(taskId) {
+            if (confirm("Are you sure you want to delete this task?")) {
+                await api(`/tasks/${taskId}`, {
+                    method: "DELETE"
+                });
+            }
+        }
+
+        async function createTask() {
+            const title = prompt("Enter task title:");
+            const description = prompt("Enter task description:");
+            const priority = prompt("Enter task priority (1-5):");
+            if (title && description && priority) {
+                await api("/tasks", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        title: title,
+                        description: description,
+                        priority: priority
+                    })
+                });
+            }
+        }
+
+        document.addEventListener("DOMContentLoaded", fetchTasks);
+    </script>
+</html>
